@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import List, Optional, Any
 from datetime import time as dtime
@@ -11,6 +12,8 @@ RAW_SUBWAY = RAW_DIR / "raw_subway"
 RAW_STREETCAR = RAW_DIR / "raw_streetcar"
 
 PROCESSED_DIR = Path("data/processed")
+
+CLOCK = re.compile(r"[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?")
 
 
 STANDARD_COLS = [
@@ -29,11 +32,16 @@ STANDARD_COLS = [
 ]
 
 
-def _read_any(path: Path) -> pd.DataFrame:
+def _read_frames(path: Path) -> List[pd.DataFrame]:
+    """Read one raw file as a list of frames: one per CSV, one per workbook sheet.
+
+    The 2014-2021 workbooks keep each month on its own sheet, and column names
+    can differ between sheets, so every sheet is normalized separately.
+    """
     if path.suffix.lower() == ".csv":
-        return pd.read_csv(path)
-    # default to Excel for .xlsx, .xls
-    return pd.read_excel(path)
+        return [pd.read_csv(path)]
+    sheets = pd.read_excel(path, sheet_name=None)
+    return [df for df in sheets.values() if not df.empty]
 
 
 def _coalesce_columns(df: pd.DataFrame, mapping: dict) -> pd.DataFrame:
@@ -42,7 +50,7 @@ def _coalesce_columns(df: pd.DataFrame, mapping: dict) -> pd.DataFrame:
     mapping: { target: [variants...] }
     """
     rename = {}
-    lower_cols = {c.lower(): c for c in df.columns}
+    lower_cols = {str(c).strip().lower(): c for c in df.columns}
     for target, variants in mapping.items():
         for v in variants:
             key = v.lower()
@@ -138,7 +146,7 @@ def _normalize_common(df: pd.DataFrame, source: str, raw_path: Path) -> pd.DataF
                 if s == "":
                     return None
                 # Common forms: HH:MM[:SS]
-                if pd.Series([s]).str.match(r"^[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?$").iloc[0]:
+                if CLOCK.fullmatch(s):
                     parts = s.split(":")
                     hh = int(parts[0])
                     mm = int(parts[1])
@@ -242,6 +250,14 @@ def _read_table_any(path: Path) -> pd.DataFrame:
     return pd.read_excel(path)
 
 
+def _undo_double_utf8(value: Any) -> Any:
+    """Repair text the source encoded twice, such as an en dash stored as three characters."""
+    try:
+        return value.encode("latin-1").decode("utf-8")
+    except (AttributeError, UnicodeError):
+        return value
+
+
 def _load_code_descriptions(dir_path: Path) -> Optional[pd.DataFrame]:
     """Load a mode-specific code description file if present.
 
@@ -282,7 +298,9 @@ def _load_code_descriptions(dir_path: Path) -> Optional[pd.DataFrame]:
         if col not in df.columns:
             return None
     df["code"] = df["code"].astype("string").str.strip().str.upper()
-    df["description"] = df["description"].astype("string").str.strip()
+    df["description"] = (
+        df["description"].map(_undo_double_utf8).astype("string").str.strip()
+    )
     df = df[["code", "description"]].dropna(subset=["code"]).drop_duplicates()
     return df
 
@@ -294,10 +312,10 @@ def _gather_files(root: Path) -> List[Path]:
         if p.suffix.lower() not in exts:
             continue
         name_l = p.name.lower()
-        # Skip meta files that should not be ingested as data rows
-        if name_l == "code descriptions.csv":
+        # Skip meta files and made-up samples that must not be ingested as data rows
+        if name_l == "code descriptions.csv" or "delay-codes" in name_l:
             continue
-        if "readme" in name_l:
+        if "readme" in name_l or "sample" in name_l:
             continue
         files.append(p)
     return sorted(files)
@@ -307,14 +325,15 @@ def process_mode(dir_path: Path, source: str, codes_df: Optional[pd.DataFrame]) 
     frames: List[pd.DataFrame] = []
     for p in _gather_files(dir_path):
         try:
-            raw = _read_any(p)
+            raw_frames = _read_frames(p)
         except Exception as e:
             print(f"[WARN] Skipping {p} due to read error: {e}")
             continue
-        df = _normalize_common(raw, source, p)
-        if codes_df is not None and "code" in df.columns:
-            df = df.merge(codes_df, on="code", how="left")
-        frames.append(df)
+        for raw in raw_frames:
+            df = _normalize_common(raw, source, p)
+            if codes_df is not None and "code" in df.columns:
+                df = df.merge(codes_df, on="code", how="left")
+            frames.append(df)
     if not frames:
         return pd.DataFrame(columns=STANDARD_COLS)
     out = pd.concat(frames, ignore_index=True)

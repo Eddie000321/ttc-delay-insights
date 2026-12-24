@@ -1,10 +1,17 @@
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pandas as pd
 
-from etl_scripts.etl import STANDARD_COLS, _gather_files, _normalize_common
-from etl_scripts.validate import check_required_columns
+from etl_scripts.etl import (
+    STANDARD_COLS,
+    _gather_files,
+    _load_code_descriptions,
+    _normalize_common,
+    process_mode,
+)
+from etl_scripts.validate import check_required_columns, incomplete_years
 
 
 class NormalizeCommonTests(unittest.TestCase):
@@ -39,8 +46,6 @@ class NormalizeCommonTests(unittest.TestCase):
         self.assertEqual(check_required_columns(actual), [])
 
     def test_gather_files_excludes_metadata_and_orders_inputs(self) -> None:
-        from tempfile import TemporaryDirectory
-
         with TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             for name in [
@@ -48,6 +53,8 @@ class NormalizeCommonTests(unittest.TestCase):
                 "a_delays.csv",
                 "Code Descriptions.csv",
                 "README.csv",
+                "bus_sample_2024.csv",
+                "ttc-subway-delay-codes.xlsx",
                 "notes.txt",
             ]:
                 (root / name).touch()
@@ -56,6 +63,69 @@ class NormalizeCommonTests(unittest.TestCase):
                 [path.name for path in _gather_files(root)],
                 ["a_delays.csv", "z_delays.xlsx"],
             )
+
+    def test_reads_every_monthly_sheet_of_a_workbook(self) -> None:
+        january = {
+            "Report Date": ["2019-01-05"],
+            "Route": ["70"],
+            "Time": ["08:15"],
+            "Location": ["Main Station"],
+            "Incident": ["Mechanical"],
+            "Min Delay": [10],
+            "Min Gap": [20],
+        }
+        # April 2019 renamed the delay columns and added an incident number.
+        april = {
+            "Report Date": ["2019-04-06"],
+            "Route": ["25"],
+            "Time": ["17:40"],
+            "Location": ["Don Mills"],
+            "Incident ID": [3],
+            "Incident": ["Diversion"],
+            "Delay": [7],
+            "Gap": [14],
+        }
+        with TemporaryDirectory(dir=Path.cwd()) as temp_dir:
+            source_dir = Path(temp_dir) / "raw_bus"
+            source_dir.mkdir()
+            with pd.ExcelWriter(source_dir / "delays-2019.xlsx") as book:
+                for name, sheet in [("Jan 2019", january), ("Apr 2019", april), ("Notes", {})]:
+                    pd.DataFrame(sheet).to_excel(book, sheet_name=name, index=False)
+
+            actual = process_mode(source_dir, "bus", None)
+
+        self.assertEqual([str(day) for day in actual["date"]], ["2019-01-05", "2019-04-06"])
+        self.assertEqual(actual["code"].tolist(), ["MECHANICAL", "DIVERSION"])
+        self.assertEqual(actual["min_delay"].tolist(), [10, 7])
+        self.assertEqual(actual["min_gap"].tolist(), [20, 14])
+
+    def test_repairs_dashes_the_code_list_encoded_twice(self) -> None:
+        dash = "\u2013"
+        twice = dash.encode("utf-8").decode("latin-1")
+        with TemporaryDirectory() as temp_dir:
+            pd.DataFrame(
+                {
+                    "CODE": ["MUPAA", "SUDP"],
+                    "DESCRIPTION": [f"PAA {twice} NO TROUBLE FOUND", "DISORDERLY PATRON"],
+                }
+            ).to_csv(Path(temp_dir) / "Code Descriptions.csv", index=False)
+
+            codes = _load_code_descriptions(Path(temp_dir))
+
+        self.assertEqual(
+            codes["description"].tolist(),
+            [f"PAA {dash} NO TROUBLE FOUND", "DISORDERLY PATRON"],
+        )
+
+    def test_validation_reports_years_without_all_months(self) -> None:
+        full_year = pd.date_range("2022-01-01", periods=12, freq="MS")
+        dates = ["2020-01-15", *full_year.strftime("%Y-%m-%d"), "2023-02-01"]
+        frame = pd.DataFrame({"date": dates, "source": "bus"})
+
+        self.assertEqual(
+            incomplete_years(frame),
+            ["bus 2020: 1 of 12 months", "bus 2021: 0 of 12 months"],
+        )
 
 
 if __name__ == "__main__":

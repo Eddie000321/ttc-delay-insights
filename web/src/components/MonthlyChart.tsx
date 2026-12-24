@@ -11,6 +11,7 @@ import {
   TimeScale,
 } from 'chart.js'
 import 'chartjs-adapter-date-fns'
+import { parseISO } from 'date-fns'
 import { getMonthlyByMode } from '../api'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend, TimeScale)
@@ -45,7 +46,8 @@ export default function MonthlyChart({ sourceFilter }: { sourceFilter?: 'subway'
     }
     const datasets = Object.entries(bySource).map(([source, points]) => ({
       label: source,
-      data: labels.map(m => points.find(p => p.month === m)?.n ?? 0),
+      // A month without records (for example bus in 2021) is a gap, not zero delays.
+      data: labels.map(m => points.find(p => p.month === m)?.n ?? null),
       borderColor: colors[source] || '#999',
       backgroundColor: colors[source] || '#999',
       tension: 0.2,
@@ -59,7 +61,7 @@ export default function MonthlyChart({ sourceFilter }: { sourceFilter?: 'subway'
   return (
     <Line
       data={{
-        labels: grouped.labels.map(d => new Date(d)),
+        labels: grouped.labels.map(d => parseISO(d)),
         datasets: grouped.datasets,
       }}
       options={{
