@@ -122,6 +122,8 @@ def causes(
     limit: int = Query(20, ge=1, le=100),
 ) -> List[CausePoint]:
     # Try split dictionaries; fallback to unified; then code-only.
+    # Bus and streetcar files before 2025 give a cause in words ("MECHANICAL") that no
+    # dictionary lists, so the label falls back to that text before UNKNOWN.
     sql_split = text(
         """
         WITH rng AS (
@@ -129,7 +131,7 @@ def causes(
                  make_date(:year + 1, 1, 1) AS end_d
         )
         SELECT
-          COALESCE(d.description, 'UNKNOWN') AS label,
+          COALESCE(d.description, t.code, 'UNKNOWN') AS label,
           t.code AS code,
           COUNT(*) AS n
         FROM ttc_delays t
@@ -157,13 +159,13 @@ def causes(
                  make_date(:year + 1, 1, 1) AS end_d
         )
         SELECT
-          COALESCE(d.description, 'UNKNOWN') AS label,
+          COALESCE(d.description, t.code, 'UNKNOWN') AS label,
           t.code AS code,
           COUNT(*) AS n
         FROM ttc_delays t
         CROSS JOIN rng
         LEFT JOIN ttc_code_dictionary d
-          ON d.code = t.code
+          ON d.source = t.source AND d.code = t.code
         WHERE t.source = :source
           AND t.date >= rng.start_d
           AND t.date <  rng.end_d

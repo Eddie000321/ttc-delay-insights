@@ -32,10 +32,11 @@ export default function MonthlyStackedByYear({ sourceFilter }: { sourceFilter?: 
     const yearsSet = new Set<number>()
     for (const r of rows) {
       if (sourceFilter && r.source !== sourceFilter) continue
-      const d = new Date(r.month)
-      if (Number.isNaN(d.getTime())) continue
-      const y = d.getFullYear()
-      const m = d.getMonth() // 0..11
+      // "2024-03-01" is a calendar month. new Date() reads it as UTC midnight,
+      // which is still February in Toronto, so take the parts from the text.
+      const [y, month] = r.month.split('-').map(Number)
+      if (!y || !month) continue
+      const m = month - 1 // 0..11
       yearsSet.add(y)
       const key = `${y}-${m}`
       bucket.set(key, (bucket.get(key) || 0) + r.n)

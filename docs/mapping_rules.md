@@ -42,5 +42,5 @@ This document describes how raw datasets were mapped into the unified schema.
 ## File Inclusion/Exclusion
 
 - Data files considered: `*.csv`, `*.xlsx`, `*.xls` within `data/raw/<mode>/`
-- Exclusions: files containing `readme` are ignored; `Code Descriptions.csv` is excluded from row ingestion but still read separately for description join.
+- Exclusions: files containing `readme`, `sample` or `delay-codes` are ignored; `Code Descriptions.csv` is excluded from row ingestion but still read separately for description join.
 - Output files: `data/processed/subway_delays.csv`, `streetcar_delays.csv`, `bus_delays.csv`, and unified `ttc_delays.csv` (includes `description` where available).

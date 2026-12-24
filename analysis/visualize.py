@@ -129,7 +129,8 @@ def fig_monthly_by_mode(df: pd.DataFrame, out_dir: Path) -> Path:
     tmp = df.copy()
     tmp = tmp.dropna(subset=["date"]).copy()
     tmp["month"] = tmp["date"].dt.to_period("M").dt.to_timestamp()
-    monthly = tmp.groupby(["month", "source"]).size().unstack(fill_value=0)
+    # A mode without a file for a month (bus 2021, subway before 2018) is a gap, not zero.
+    monthly = tmp.groupby(["month", "source"]).size().unstack()
 
     ax = monthly.plot(figsize=(10, 4))
     ax.set_title("Monthly Delay Events by Mode")

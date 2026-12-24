@@ -32,6 +32,24 @@ def check_required_columns(df: pd.DataFrame) -> List[str]:
     return missing
 
 
+def incomplete_years(df: pd.DataFrame) -> List[str]:
+    """List the years of each mode that do not cover all 12 months.
+
+    A year with only January is the sign of a workbook whose other monthly
+    sheets were not read. Each mode's newest year is skipped: it may still be
+    in progress.
+    """
+    dates = pd.to_datetime(df["date"], errors="coerce")
+    gaps = []
+    for source, days in dates.groupby(df["source"]):
+        months = days.dt.month.groupby(days.dt.year).nunique()
+        for year in range(int(months.index.min()), int(months.index.max())):
+            found = int(months.get(year, 0))
+            if found < 12:
+                gaps.append(f"{source} {year}: {found} of 12 months")
+    return gaps
+
+
 def main() -> None:
     print("== Basic file presence ==")
     files = [
@@ -75,6 +93,10 @@ def main() -> None:
     b = all_df["bound"].astype("string")
     bad_bound = b.notna() & ~b.isin(["N", "E", "S", "W"])
     print("bound invalid:", int(bad_bound.sum()))
+
+    print("\n== Month coverage ==")
+    gaps = incomplete_years(all_df)
+    print("\n".join(gaps) if gaps else "every full year has 12 months")
 
     print("\n== Duplicate key candidates ==")
     key_cols = ["date", "time", "station", "line", "source", "vehicle"]

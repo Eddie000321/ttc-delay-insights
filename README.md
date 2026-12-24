@@ -13,9 +13,9 @@ public TTC bus, subway, and streetcar delay records.**
 
 | Area | Evidence |
 | --- | --- |
-| Dataset | Approximately 410K public delay records across bus, subway, and streetcar modes |
+| Dataset | About 1.01 million public bus, subway, and streetcar delay records, 2014 to July 2025 |
 | Pipeline | Deterministic Excel/CSV normalization with source provenance and validation |
-| Verification | 5 network-free ETL tests plus frontend typecheck and production build |
+| Verification | Network-free ETL tests plus frontend typecheck and production build |
 | Delivery | PostgreSQL reporting, FastAPI analytics endpoints, and React/Chart.js views |
 | Boundary | Descriptive public-data analysis; no service prediction or operational control claim |
 
@@ -47,6 +47,7 @@ flowchart LR
 
 - Official: Toronto Open Data Portal (TTC delays datasets)
 - Formats: historical Excel (monthly sheets) and newer CSV files
+- Periods included: bus 2014 to July 2025 without 2021, streetcar 2014 to July 2025, subway 2018 to July 2025
 - Modes: Subway, Streetcar, Bus
 - Scale characteristics: Bus > Subway > Streetcar
 - Typical columns: Date, Time, Day, Station, Line, Code, Min Delay, Min Gap, Bound, Vehicle
@@ -77,7 +78,7 @@ flowchart LR
     - Optional: `Code Descriptions.csv` inside subway/streetcar folders for cause descriptions
 - Run ETL:
   - `python etl_scripts/etl.py`
-  - Outputs: `data/processed/subway_delays.csv`, `data/processed/streetcar_delays.csv`, `data/processed/bus_delays.csv`, `data/processed/ttc_delays.csv`
+  - Outputs: `data/processed/subway_delays.csv`, `data/processed/streetcar_delays.csv`, `data/processed/bus_delays.csv`, `data/processed/ttc_delays.csv` (about 280 MB in total, so they are not tracked in Git)
 - Start DB:
   - `docker-compose up -d`
   - Initializes schema, imports CSV, and creates indexes automatically
@@ -112,7 +113,7 @@ flowchart LR
 - Extract:
   - Download yearly/monthly TTC delay files from Toronto Open Data (Excel/CSV) for Subway, Streetcar, Bus.
 - Transform:
-  - Merge monthly sheets where applicable
+  - Read every monthly sheet of the 2014–2021 workbooks and merge them
   - Standardize columns and date/time formats
   - Normalize direction to N/E/S/W (or NULL)
   - Add `source` column (subway/streetcar/bus)
@@ -121,7 +122,7 @@ flowchart LR
   - COPY the unified CSV into PostgreSQL (Docker container mount)
   - Single fact table `ttc_delays` with indexing and constraints
 - Validation:
-  - `etl_scripts/validate.py` checks required columns, nulls, ranges, categories, and duplicate candidates
+  - `etl_scripts/validate.py` checks required columns, nulls, ranges, categories, month coverage, and duplicate candidates
 
 ## Files
 
@@ -174,10 +175,10 @@ flowchart LR
 
 ## Findings (Early)
 
-- Subway: more frequent but shorter delays
-- Bus: longer delays and larger headway gaps
-- Streetcar: higher variability, notably at rush hours
-- Common causes: mechanical and signal issues; seasonal spikes for weather
+- Bus: the most records (about 58,000 a year) and the longest delays (median 10 minutes)
+- Streetcar: about 14,000 records a year with a median of 8 minutes
+- Subway: about 21,000 records a year, of which 61% list zero minutes
+- Common causes: mechanical problems on buses and streetcars; disorderly patrons and ill customers on the subway
 - Details: `docs/findings.md`
 
 ## Roadmap

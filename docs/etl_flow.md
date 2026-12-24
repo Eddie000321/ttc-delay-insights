@@ -7,12 +7,13 @@ This document outlines the Extract, Transform, Load (ETL) pipeline and the exact
 - Source: Toronto Open Data portal
 - Files: Excel (older years, monthly sheets) and CSV (recent years)
 - Services: bus, subway, streetcar
-- Meta files handling: files containing `readme` are ignored; `Code Descriptions.csv` is not ingested as data rows and is used only for code-to-description joining.
+- Meta files handling: files containing `readme`, `sample` or `delay-codes` are ignored; `Code Descriptions.csv` is not ingested as data rows and is used only for code-to-description joining.
 
 ## Transform
 
 - Scripts: `etl_scripts/etl.py`
-- Unify column names across modes
+- Read every sheet of a workbook: the 2014–2021 files keep one sheet per month
+- Unify column names across modes, and across sheets that rename columns
 - Parse date/time into consistent formats
 - Normalize `bound` to `N/E/S/W` or NULL
 - Coerce numeric fields; missing or invalid values remain NULL
@@ -43,6 +44,7 @@ This document outlines the Extract, Transform, Load (ETL) pipeline and the exact
 
 - Script: `etl_scripts/validate.py`
 - Checks required columns, nulls, value ranges, categories, and duplicate candidates
+- Lists every year of a mode that does not cover 12 months, the sign of a missing file or an unread sheet
 - Database constraints will reject invalid rows on load; fix issues in ETL before loading.
 
 ## Code Dictionaries (per mode)
