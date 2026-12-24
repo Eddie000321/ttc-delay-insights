@@ -19,11 +19,14 @@ export default function CauseChart(props: { source: 'subway'|'streetcar'|'bus'; 
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
+    let current = true // false once a newer request replaces this one
     setLoading(true)
+    setError(null)
     getCauses({ source, year, limit })
-      .then(setRows)
-      .catch(e => setError(String(e)))
-      .finally(() => setLoading(false))
+      .then(r => { if (current) setRows(r) })
+      .catch(e => { if (current) setError(String(e)) })
+      .finally(() => { if (current) setLoading(false) })
+    return () => { current = false }
   }, [source, year, limit])
 
   const labels = useMemo(() => rows.map(r => r.label || '(Unknown)'), [rows])

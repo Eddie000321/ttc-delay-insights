@@ -1,9 +1,22 @@
 const BASE = import.meta.env.VITE_API_URL || ''
 
-export async function getMonthlyByMode() {
+export type MonthlyPoint = { month: string; source: string; n: number }
+
+async function fetchMonthlyByMode() {
   const res = await fetch(`${BASE}/api/monthly-by-mode`)
   if (!res.ok) throw new Error('Failed to fetch monthly-by-mode')
-  return res.json() as Promise<Array<{ month: string; source: string; n: number }>>
+  return res.json() as Promise<MonthlyPoint[]>
+}
+
+// Several parts of a page need the monthly counts, so they share one request.
+let monthlyByMode: Promise<MonthlyPoint[]> | null = null
+
+export function getMonthlyByMode() {
+  monthlyByMode ??= fetchMonthlyByMode().catch(e => {
+    monthlyByMode = null
+    throw e
+  })
+  return monthlyByMode
 }
 
 export async function getTopStations(params: { source: string; fromDate: string; toDate: string; limit?: number }) {

@@ -19,11 +19,14 @@ export default function PeakHourChart(props: { source: 'subway'|'streetcar'|'bus
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
+    let current = true // false once a newer request replaces this one
     setLoading(true)
+    setError(null)
     getPeakHour({ source, year })
-      .then(setRows)
-      .catch(e => setError(String(e)))
-      .finally(() => setLoading(false))
+      .then(r => { if (current) setRows(r) })
+      .catch(e => { if (current) setError(String(e)) })
+      .finally(() => { if (current) setLoading(false) })
+    return () => { current = false }
   }, [source, year])
 
   const labels = useMemo(() => rows.map(r => String(r.hour)), [rows])
